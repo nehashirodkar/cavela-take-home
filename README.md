@@ -35,6 +35,7 @@ Evaluation criteria:
 - Despite using LLMs, you must be able to explain the project and the solution. This is not about knowing Django syntax (who cares!) but about code quality, patterns and architecture.
 - There's no "target solution". Yours will be used as the basis for the next interview.
 - What you deliver will be evaluated as if it was a PR to deploy to production.
+- As this is a backend role, we do not expect the frontend implementation to be beautiful but it should be functional.
 
 ### First part of the exercise:
 
@@ -45,5 +46,5 @@ Evaluation criteria:
 
 ### Second part of the exercise
 
-1. Add support for edition of quotes with natural language. Quote edition should propagate to orders that were created from that quote.
+1. Add support for editing of quotes with natural language. Quote editing should propagate to orders that were created from that quote.
 2. At order detail, show the history of changes of the order. It should start with the creation and list the changes caused by the changes of the related quote.
