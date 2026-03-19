@@ -17,6 +17,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "api",
     "quotes",
+    "orders",
 ]
 
 MIDDLEWARE = [
@@ -54,5 +55,12 @@ CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.AllowAny",
+    ],
+}
 
 STATIC_URL = "static/"

@@ -11,23 +11,39 @@ Create a Django admin superuser
     docker compose exec backend python manage.py migrate
     docker compose exec backend python manage.py createsuperuser
 
-Browser hits Vite at localhost:5173. Vite proxies /api/* to http://backend:8000 (Docker internal network).
+Browser hits Vite at http://localhost:5173. Vite proxies /api/* to http://backend:8000 (Docker internal network).
 
-Django admin: http://localhost:8000/admin
+Django admin: http://localhost:8000/admin. User/password is asked at the `createsuperuser` command.
 
 ## Exercise
 
-You're provided a working application with basic functionality about quotes and orders. You'll be asked to do two things. Requirements are intentionally vague. It's up to you, within the provided definitions, make any decision that enables you moving forward. Cavela team can give you support if needed, but you're encouraged to take and document decisions and move on quickly.
+You're provided a working application with basic functionality about quotes and orders. There are two exercises. Requirements are intentionally vague. It's up to you, within the provided definitions, make any decision that enables you moving forward. Cavela team can give you support if needed, but you're encouraged to take and document decisions so you can move on quickly.
 
-You're expected to use LLM-powered tools both for coding and to solve the solutions. You should've been given accounts if needed. If you weren't (sorry about that), ask for them.
+You're expected to use LLM-powered tools both for coding and as part of the solutions. You should've been given accounts if needed. If you weren't (sorry about that), ask for them.
 
 There are two exercises to be done. You're expected to return 2 artifacts:
 
-- Git repo that addresses the 2 parts of the exercise. It should be runnable and the tests, if any, should pass.
-- A document (the format you prefer) explaining the tradeoffs and decisions you took that you think are worth explaining, both in the technical side and in the product side.
+- Git repo that addresses the exercises. It should be runnable and the tests, if any, should pass.
+- A document (the format you prefer) explaining the tradeoffs and decisions you took that you think are worth explaining, both in the technical side and in the product side. This should not be "extra work" but a useful thinking and communication tool, write it as you go. Rough notes are fine, don't worry about formatting or anything.
+
+This exercise, with LLM tools, is expected to take about 4 hours, but we're not counting. If you decide to stop without the full exercise, you can send the partial solution and the document.
+
+As you should've been told, you have up to 8 days since you receive the test to give the solution.
+
+Evaluation criteria:
+
+- Despite using LLMs, you must be able to explain the project and the solution. This is not about knowing Django syntax (who cares!) but about code quality, patterns and architecture.
+- There's no "target solution". Yours will be used as the basis for the next interview.
+- What you deliver will be evaluated as if it was a PR to deploy to production.
 
 ### First part of the exercise:
 
-Create a way to add new quotes and edit existing ones with natural language.
+1. Create a way to add new quotes only with natural language text input.
+    Optional bonus: support for PDF ingestion.
+2. Create a way to, given a product name, help the user decide which quote should be picked, which one is the best. _Note: "the best" is obviously subjective, as it depends on different parameters. It's up to you what to do. You won't be qualified with known quotes and expected outcomes but about the overall quality of the proposal._
 
-Optional bonus: support for PDF ingestion.
+
+### Second part of the exercise
+
+1. Add support for edition of quotes with natural language. Quote edition should propagate to orders that were created from that quote.
+2. At order detail, show the history of changes of the order. It should start with the creation and list the changes caused by the changes of the related quote.
