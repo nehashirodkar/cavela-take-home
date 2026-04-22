@@ -20,3 +20,8 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Quote
         fields = "__all__"
+
+
+class QuoteCreateFromTextSerializer(serializers.Serializer):
+    """Incoming payload for POST /api/quotes/ — just the free-form text."""
+    text = serializers.CharField(min_length=10, max_length=10000)

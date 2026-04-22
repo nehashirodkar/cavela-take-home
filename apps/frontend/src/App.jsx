@@ -7,16 +7,24 @@ function App() {
   const [orders, setOrders] = useState(null)
   const navigate = useNavigate()
 
+  // --- Create-quote form state ---
+  const [quoteText, setQuoteText] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState(null)
+
+  const loadQuotes = () =>
+    fetch('/api/quotes/')
+      .then(res => res.json())
+      .then(data => setQuotes(data))
+      .catch(() => setQuotes([]))
+
   useEffect(() => {
     fetch('/api/time/')
       .then(res => res.json())
       .then(data => setMessage(data.message))
       .catch(() => setMessage('Failed to fetch from backend.'))
 
-    fetch('/api/quotes/')
-      .then(res => res.json())
-      .then(data => setQuotes(data))
-      .catch(() => setQuotes([]))
+    loadQuotes()
 
     fetch('/api/orders/')
       .then(res => res.json())
@@ -24,9 +32,53 @@ function App() {
       .catch(() => setOrders([]))
   }, [])
 
+  const submitQuote = async (e) => {
+    e.preventDefault()
+    if (!quoteText.trim()) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/quotes/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: quoteText }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.detail || body.error || `HTTP ${res.status}`)
+      }
+      const created = await res.json()
+      setQuoteText('')
+      await loadQuotes()
+      navigate(`/quotes/${created.id}`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div style={{ fontFamily: 'sans-serif', padding: '2rem' }}>
       <p style={{ color: '#888', fontSize: '0.9rem' }}>{message}</p>
+
+      <h1>Create a quote from text</h1>
+      <form onSubmit={submitQuote} style={{ marginBottom: '2rem' }}>
+        <textarea
+          value={quoteText}
+          onChange={e => setQuoteText(e.target.value)}
+          placeholder="Paste the supplier's email, WhatsApp message, or notes here..."
+          rows={6}
+          style={{ width: '100%', padding: '0.6rem', fontFamily: 'inherit', fontSize: '0.95rem' }}
+          disabled={submitting}
+        />
+        <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <button type="submit" disabled={submitting || quoteText.trim().length < 10}>
+            {submitting ? 'Extracting with Claude...' : 'Create quote'}
+          </button>
+          {error && <span style={{ color: 'crimson' }}>Error: {error}</span>}
+        </div>
+      </form>
 
       <h1>Quotes</h1>
       {quotes === null ? (
@@ -51,7 +103,7 @@ function App() {
                 <td style={td}>{q.status}</td>
                 <td style={td}>{q.supplier_name}</td>
                 <td style={td}>{q.product_name}</td>
-                <td style={td}>${Number(q.unit_cost).toFixed(2)}</td>
+                <td style={td}>{q.unit_cost != null ? `$${Number(q.unit_cost).toFixed(2)}` : '—'}</td>
                 <td style={td}>{new Date(q.created_at).toLocaleString()}</td>
                 <td style={td}>{new Date(q.updated_at).toLocaleString()}</td>
               </tr>

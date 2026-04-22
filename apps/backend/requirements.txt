@@ -5,3 +5,4 @@ celery[redis]
 redis
 dj-database-url
 watchdog[watchmedo]
+anthropic

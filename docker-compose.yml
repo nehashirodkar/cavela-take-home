@@ -32,6 +32,7 @@ services:
       DATABASE_URL: postgres://app:app@db:5432/app
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: dev-secret-key-change-in-production
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
     depends_on:
       db:
         condition: service_healthy
@@ -53,6 +54,7 @@ services:
       DATABASE_URL: postgres://app:app@db:5432/app
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: dev-secret-key-change-in-production
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
     depends_on:
       - db
       - redis
