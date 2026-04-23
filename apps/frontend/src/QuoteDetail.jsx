@@ -26,6 +26,10 @@ export default function QuoteDetail() {
   const [creating, setCreating] = useState(false)
   const [orderId, setOrderId] = useState(null)
   const [units, setUnits] = useState('')
+  const [editText, setEditText] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [editError, setEditError] = useState(null)
+  const [lastEdit, setLastEdit] = useState(null) // { changes, orders_affected }
 
   useEffect(() => {
     fetch(`/api/quotes/${id}/`)
@@ -46,6 +50,33 @@ export default function QuoteDetail() {
       .catch(() => setError('Failed to create order.'))
       .finally(() => setCreating(false))
   }
+
+  async function submitEdit(e) {
+  e.preventDefault()
+  if (!editText.trim()) return
+  setEditing(true)
+  setEditError(null)
+  setLastEdit(null)
+  try {
+    const res = await fetch(`/api/quotes/${id}/edit/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: editText }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      setEditError(data.detail || data.error || 'Edit failed.')
+      return
+    }
+    setQuote(data.quote)
+    setLastEdit({ changes: data.changes, orders_affected: data.orders_affected })
+    setEditText('')
+  } catch (err) {
+    setEditError('Network error while applying edit.')
+    } finally {
+      setEditing(false)
+    }
+  } 
 
   return (
     <div style={{ fontFamily: 'sans-serif', padding: '2rem', maxWidth: '600px' }}>
@@ -86,6 +117,41 @@ export default function QuoteDetail() {
               {creating ? 'Creating...' : 'Create Order'}
             </button>
             {orderId && <p style={{ marginTop: '0.75rem', color: '#2a6' }}>Order created: {orderId}</p>}
+          </div>
+                    <div style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid #eee' }}>
+            <h3 style={{ marginTop: 0 }}>Edit with AI</h3>
+            <p style={{ color: '#666', marginTop: 0, fontSize: '0.9rem' }}>
+              Describe the change in plain English. e.g. <em>"Unit cost is now $3.20 and MOQ went up to 1000."</em>
+              {' '}Changes also propagate to every order created from this quote.
+            </p>
+            <form onSubmit={submitEdit}>
+              <textarea
+                rows={3}
+                value={editText}
+                onChange={e => setEditText(e.target.value)}
+                placeholder="Describe the edit..."
+                disabled={editing}
+                style={{ width: '100%', padding: '0.5rem', fontFamily: 'inherit', fontSize: '0.95rem', boxSizing: 'border-box' }}
+              />
+              <button
+                type="submit"
+                disabled={editing || !editText.trim()}
+                style={{ marginTop: '0.5rem', cursor: editing ? 'not-allowed' : 'pointer' }}
+              >
+                {editing ? 'Applying edit...' : 'Apply edit'}
+              </button>
+            </form>
+            {editError && <p style={{ color: '#c22', marginTop: '0.5rem' }}>{editError}</p>}
+            {lastEdit && (
+              <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: '#f6fbf6', border: '1px solid #cfe5cf', borderRadius: '4px' }}>
+                <div style={{ color: '#2a6', fontWeight: 500 }}>
+                  Edit applied. Propagated to {lastEdit.orders_affected} order{lastEdit.orders_affected === 1 ? '' : 's'}.
+                </div>
+                <div style={{ marginTop: '0.5rem', fontSize: '0.85rem', color: '#555' }}>
+                  Changed: {Object.entries(lastEdit.changes).map(([k, v]) => `${k}=${v}`).join(', ')}
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}

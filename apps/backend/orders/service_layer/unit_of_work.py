@@ -37,10 +37,12 @@ class DjangoOrderUnitOfWork:
 
     def _run_projections(self):
         from orders.projections import updaters
-        from orders.domain.events import OrderCreatedEvent
+        from orders.domain.events import OrderCreatedEvent, OrderUpdatedFromQuoteEvent
         for event in self._committed_events:
             if isinstance(event, OrderCreatedEvent):
                 updaters.on_order_created(event)
+            elif isinstance(event, OrderUpdatedFromQuoteEvent):
+                updaters.on_order_updated_from_quote(event)
 
     def collect_new_events(self):
         """Yield committed events so the message bus can dispatch to other handlers."""

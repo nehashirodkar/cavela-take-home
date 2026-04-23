@@ -53,6 +53,51 @@ class Order:
             )
         )
         return order
+    
+        # Fields a Quote edit is allowed to change on the Order aggregate.
+    # Status, units, timestamps, and id are NOT in this list — those
+    # aren't "copied down from the quote."
+    _QUOTE_PROPAGATED_FIELDS = (
+        "supplier_name",
+        "product_name",
+        "unit_cost",
+        "shipping_cost",
+        "sample_cost",
+        "minimum_order_quantity",
+        "production_time",
+    )
+
+    def apply_quote_changes(self, quote_id: int, changes: dict) -> None:
+        """
+        Apply a Quote-driven edit to this Order. Records ONE
+        OrderUpdatedFromQuoteEvent carrying only fields that actually
+        differ from current state — so the event log stays meaningful
+        and the Part 2b timeline doesn't show no-op edits.
+        """
+        actual_changes = {}
+        for field_name in self._QUOTE_PROPAGATED_FIELDS:
+            if field_name not in changes:
+                continue
+            new_value = changes[field_name]
+            current_value = getattr(self, field_name)
+            if new_value != current_value:
+                actual_changes[field_name] = new_value
+
+        if not actual_changes:
+            return  # no real diff — don't write a no-op event
+
+        # Mutate in-memory state so callers see the new values immediately.
+        for field_name, value in actual_changes.items():
+            setattr(self, field_name, value)
+
+        # Queue the event. UoW.commit() will persist it to StoredEvent.
+        self.events.append(
+            domain_events.OrderUpdatedFromQuoteEvent(
+                order_id=self.id,
+                quote_id=quote_id,
+                changes=actual_changes,
+            )
+        )
 
     def collect_events(self) -> List[domain_events.Event]:
         evts, self.events = self.events[:], []
@@ -84,4 +129,15 @@ class Order:
                 units=d.get("units"),
                 version=se.sequence,
             )
+        if se.event_type == "OrderUpdatedFromQuoteEvent":
+            if order is None:
+                raise ValueError("OrderUpdatedFromQuoteEvent before OrderCreatedEvent")
+            changes = d.get("changes") or {}
+            for field_name, value in changes.items():
+            # Decimals were serialized as strings — cast them back.
+                if field_name in ("unit_cost", "shipping_cost", "sample_cost") and value is not None:
+                    value = Decimal(str(value))
+                setattr(order, field_name, value)
+            order.version = se.sequence
+            return order
         raise ValueError(f"Unknown event type: {se.event_type}")

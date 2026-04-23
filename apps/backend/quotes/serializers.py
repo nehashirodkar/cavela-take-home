@@ -25,3 +25,9 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
 class QuoteCreateFromTextSerializer(serializers.Serializer):
     """Incoming payload for POST /api/quotes/ — just the free-form text."""
     text = serializers.CharField(min_length=10, max_length=10000)
+
+
+
+class QuoteEditFromTextSerializer(serializers.Serializer):
+    """Incoming payload for POST /api/quotes/<id>/edit/ — free-form edit text."""
+    text = serializers.CharField(min_length=3, max_length=10000)

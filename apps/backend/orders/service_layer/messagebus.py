@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Callable, Dict, List, Type, Union
 
-from orders.domain.events import Event
+from orders.domain.events import Event, QuoteEditedEvent
 from orders.domain.commands import Command, CreateOrderFromQuoteCommand
 from orders.service_layer import handlers
 
@@ -11,7 +11,7 @@ COMMAND_HANDLERS: Dict[Type[Command], Callable] = {
     CreateOrderFromQuoteCommand: handlers.handle_create_order_from_quote,
 }
 
-EVENT_HANDLERS: Dict[Type[Event], List[Callable]] = {}
+EVENT_HANDLERS: Dict[Type[Event], List[Callable]] = {QuoteEditedEvent: [handlers.handle_quote_edited],}
 
 
 def handle(message: Message, uow=None) -> str | None:
