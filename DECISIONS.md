@@ -80,7 +80,64 @@ Assignment says *"we do not expect the frontend implementation to be beautiful b
 ---
 
 ## Part 1b — quote recommendation
-_TBD — doing this last. Plan: a `GET /api/quotes/recommend/?product=...` endpoint. Probably a rules-first approach (cheapest landed cost / MOQ fit / lead time) with the LLM only for a short explanation, if time._
+
+Ended up flipping my original plan. I'd written "rules-first (cheapest landed cost / MOQ fit / lead time) with LLM only for an explanation." After thinking it through I went with **LLM-first ranking + rules for the numeric math.**
+
+### Why I flipped
+- **Rules can't do semantic match.** User types "packaging," catalog says "gift boxes" — any ILIKE filter misses. LLM handles this trivially.
+- **Small catalog.** 4 quotes in the demo. Sending the whole table to Claude is cheap and gives it full context for ranking.
+- **The LLM IS the demo.** This is an AI-sourcing assignment. Showing Claude read a free-text brief + the catalog and return ranked picks with reasoning is exactly what the product is pitching.
+- **Simpler build.** One LLM call, not a two-phase filter-then-explain.
+
+Rules still do the cost math — predictable, auditable numbers (`min_commit_cost`) next to the LLM's qualitative reasoning. Best of both.
+
+### Endpoint shape
+`POST /api/quotes/recommend/` with `{"text": "free-form brief"}`. Returns:
+```json
+{
+  "query": "...echoed back for UX context...",
+  "recommendations": [
+    { "quote": { full Quote data }, "min_commit_cost": 12880.00, "reason": "one sentence" },
+    ...
+  ]
+}
+```
+
+POST not GET because briefs are multi-sentence and can contain commas/newlines that URL-encode badly. Also matches the shape of the other LLM-fronted endpoints (`/quotes/`, `/quotes/<id>/edit/`).
+
+### Structured output
+Same tool-use idiom as 1a/2a — third variant of the pattern. Tool `recommend_quotes` with schema `{recommendations: [{quote_id, reason}]}`, `maxItems: 3` enforced by the API (Claude literally can't return 4), `tool_choice` forces the call.
+
+System prompt explicitly names the four ranking dimensions (product match, price vs. budget signals, MOQ vs. quantity, lead time vs. timeline) AND tells Claude to return an empty list if nothing plausibly fits — critical to avoid the "LLM feels pressure to produce something" failure mode.
+
+### `min_commit_cost` = `unit_cost × MOQ + shipping_cost`
+This is the headline number on each card. It's the smallest dollar amount a buyer would have to commit to take the supplier up on their offer — more meaningful than unit cost alone (ignores MOQ reality) and simpler than "landed cost at your desired quantity" (which would require parsing quantity out of the brief, bigger surface for LLM to get wrong).
+
+Returns `None` defensively if `unit_cost` or `MOQ` is missing. Frontend renders `—` for null, consistent with every other numeric field in the app.
+
+### Defense in depth against the LLM
+- `maxItems: 3` schema constraint (API-enforced, not client-checked).
+- Hallucinated quote IDs silently skipped rather than raising — one bad pick shouldn't nuke the whole response. So if Claude returns 3 picks and one ID doesn't exist, user sees 2 cards.
+- `ExtractionError` → 502 Bad Gateway (not 500), since it's our upstream dependency misbehaving, not our code being broken.
+
+### Live proof this actually works
+Tested with brief "I need 1500 branded gift boxes for a product launch mailing — under $2 each". Claude returned an empty list. Initially thought the prompt was too strict, but then I checked the catalog: the relevant supplier (Hanoi Packaging, gift boxes at $0.85) has MOQ = 3000. The user asked for 1500; they literally can't buy from that supplier at their needed quantity without doubling their order. **Claude correctly rejected on MOQ feasibility — exactly what the system prompt told it to do.**
+
+Tested with "Need 800 wireless earbuds, budget around $15 per unit." Got back Shenzhen Electronics at $12.50/unit with reason "Wireless earbuds at $12.50/unit fit within the $15 budget, and the 1,000 MOQ accommodates the 800-unit requirement." Concrete, references the brief's actual numbers, no marketing fluff.
+
+### Frontend
+New "Recommend a quote" section at the top of the home page. Placed there on purpose — it's the most prominent LLM-powered feature and the first thing a demo viewer should see.
+
+Three design choices worth noting:
+- **Cards, not a table.** Recommendations need vertical room for the "why this fits" sentence; tables are scanning-optimized and compress prose awkwardly.
+- **Whole card clickable** → navigates to `/quotes/<id>`. Mirrors the existing row-click pattern on the quotes and orders tables.
+- **Empty state is a styled banner**, not a silent "no results." Explicit copy: "No quotes in the catalog fit this brief. Try loosening the constraints, or add a new quote that fits."
+
+### What I didn't build
+- **Chat-style refinement.** "Filter those to MOQ < 500." Out of scope; the existing quote edit flow could be adapted if this became a real product need.
+- **Sorting/filtering controls on results.** LLM's ranking is the output.
+- **Caching.** Every submit = fresh LLM call. Fine for a demo; trivial to cache by `(brief hash, catalog hash)` later.
+- **Quantity extraction.** I thought about having Claude parse out the requested quantity and computing `landed_cost_at_quantity = unit × max(quantity, MOQ) + shipping`. Decided against — bigger LLM surface, and `min_commit_cost` already communicates the feasibility floor cleanly.
 
 ---
 
