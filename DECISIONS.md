@@ -85,17 +85,75 @@ _TBD — doing this last. Plan: a `GET /api/quotes/recommend/?product=...` endpo
 ---
 
 ## Part 2a — NL editing + order propagation
-_TBD. This is the architectural focus._
 
-Initial plan:
-- New endpoint `POST /api/quotes/<id>/edit/` with NL text.
-- LLM returns a **patch** (only fields to change). Reuse the `record_quote` schema but with all fields optional.
-- On apply: save the Quote changes AND emit a domain event `QuoteEditedAppliedEvent` or similar.
-- Register an event handler on the orders message bus that, for each order with matching `quote_id`, emits `OrderUpdatedFromQuoteEvent`.
-- Add a handler on `Order._apply` to replay that event type.
-- Add a projection updater to keep `OrderReadModel` in sync.
+This is the architectural focus of the take-home, and where I spent the most time.
 
-Open question I'd want to clarify with product: do we propagate to orders that are already shipped/delivered? Current instinct: propagate regardless; the order's history timeline (Part 2b) shows downstream teams exactly what changed and when.
+### Endpoint shape
+`POST /api/quotes/<id>/edit/` with `{"text": "..."}`. Returns:
+```json
+{
+  "quote": { ...updated quote... },
+  "changes": { "unit_cost": 5.50, "minimum_order_quantity": 2000 },
+  "orders_affected": 2
+}
+```
+`orders_affected` is the fan-out target count — orders linked to the quote — not "orders that actually got a new event." More on that below.
+
+### Structured output: **patch semantics via tool use**
+Same tool-use pattern as Part 1a, but a different tool: `apply_quote_edit`. Every field is **optional** (no `required`), and Claude is told to return ONLY the fields the edit actually touches. We pass it the current quote state as JSON so it can do relative edits ("unit cost went up by 10%").
+
+Why patch instead of "return the full quote":
+- Smaller blast radius. The LLM can't accidentally clobber a field it wasn't asked to.
+- Easier to audit. `changes` in the response IS the diff.
+- Makes propagation trivial — the patch dict maps 1:1 to fields on the Order aggregate.
+
+### Defense in depth against the LLM
+Even with tool use, Claude can (and did, during testing) echo back unchanged fields. Two layers drop them before anything persists:
+
+1. **View whitelist** (`EDITABLE_QUOTE_FIELDS`) — drops anything that's not one of the seven editable fields. `status`, `id`, timestamps can never be touched this way.
+2. **Aggregate diff filter** (`_QUOTE_PROPAGATED_FIELDS` + per-order comparison) — on each Order, only fields whose new value *actually differs from current* produce an `OrderUpdatedFromQuoteEvent`. Unchanged echoes silently drop.
+
+Saw this fire live: one of my test orders was created *after* the quote had already been edited, so a subsequent edit with "unit cost is now $5.50" had nothing new for that order → zero events appended to its stream. The aggregate refused to write a phantom "nothing changed" event. That's the system protecting its own history.
+
+### Propagation architecture — event-driven fan-out
+When the view saves the Quote row, it emits `QuoteEditedEvent` onto the orders message bus. From there:
+
+1. Handler `handle_quote_edited` queries `OrderReadModel` for every order with matching `quote_id`.
+2. For each order, load the aggregate from its event stream (UoW + repository), replay to current state.
+3. Call `order.apply_quote_changes(quote_id, changes)` — which runs the diff filter and appends `OrderUpdatedFromQuoteEvent` if there's something real.
+4. UoW commits: writes all new `StoredEvent` rows and runs projections — **all inside one `transaction.atomic()`**. Either every order catches up atomically, or none do.
+5. Projection updater `on_order_updated_from_quote` patches `OrderReadModel` rows with the changed fields.
+
+Everything downstream of the quote save is: one call to `orders_messagebus.handle(QuoteEditedEvent(...))`. Clean boundary between the two bounded contexts.
+
+### Why event sourcing on the order side earns its keep here
+The Order aggregate was already event-sourced before I started this part. Originally I thought that was overkill for the assignment — but Part 2a is exactly where it pays off:
+
+- **Propagation is just "append one more event per order."** No ad-hoc update-many SQL, no mutable audit table to maintain.
+- **Part 2b is basically already done.** Every change to every order is in `StoredEvent`, ordered by `sequence`. Part 2b is just serializing that stream.
+- **Read-model rebuilds are free.** When I hit a bug where the projection wasn't running for the new event type (see below), I caught the read model up by replaying the missed events — no migration, no data loss.
+
+### The projection bug I hit (and what it demonstrated)
+Mid-build I had the write side fully working — `OrderUpdatedFromQuoteEvent` was being stored correctly — but I'd forgotten to add the new branch to `_run_projections` in the UoW and the corresponding updater function. So the event stream was authoritative and correct, while `OrderReadModel` silently drifted stale.
+
+Caught it by spot-checking the read model vs. the event stream for the same order: stream said 5.50/2000, read model said 3.20/1000. Classic CQRS symptom.
+
+Fix: added the projection branch + updater, then replayed the missed events manually against the affected row (`OrderReadModel.objects.filter(id=oid).update(**event.changes)` in a loop over the stream). Took ~5 minutes. In production this becomes a `./manage.py rebuild_projections` command.
+
+This was an accidental but perfect demonstration of CQRS's selling point: **the write log is the source of truth; read models are disposable caches that can always be recomputed.**
+
+### Frontend
+Minimal addition to the existing `QuoteDetail.jsx`:
+- Textarea + "Apply edit" button.
+- On success, update the quote state in place and show a green banner: "Propagated to N orders" + the `changes` dict inline.
+- Errors shown inline (bad input, LLM extraction failure, network).
+
+Same philosophy as Part 1a — functional only, no design.
+
+### Open tradeoff
+`orders_affected` is currently "count of linked orders," not "count of orders that actually got a new event." These diverge when the LLM echoes back unchanged values (common). Considered computing the "actually changed" count by counting new `OrderUpdatedFromQuoteEvent` rows from the UoW, but decided the current number is a more useful UX signal — it tells the user how many orders the system *looked at* on their behalf. Worth revisiting if it becomes confusing in practice.
+
+Also leaving the open question from the original plan: **do we propagate to orders that are already shipped/delivered?** Current behavior is propagate regardless; the order history timeline (Part 2b) will show downstream teams exactly what changed and when. In a real product I'd want to confirm this with ops — there's a plausible world where shipped orders should be immutable and edits should branch to a new quote instead.
 
 ---
 
