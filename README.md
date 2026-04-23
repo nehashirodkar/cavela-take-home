@@ -1,21 +1,53 @@
 # Cavela Backend Engineering Take Home Test
 
-## Setup
+## What I built
 
-Running
+All four parts of the exercise are done and pushed:
 
-    docker compose up --build
+- **Part 1a — NL quote creation** (`POST /api/quotes/`). Free-form supplier text → structured Quote row via Claude's tool-use API.
+- **Part 1b — quote recommendation** (`POST /api/quotes/recommend/`). Free-form sourcing brief → up to 3 ranked quote cards with per-pick reasoning. LLM handles semantic match + ranking; rules handle cost math.
+- **Part 2a — NL quote editing with propagation** (`POST /api/quotes/<id>/edit/`). Natural-language edits patched to the Quote row, then fanned out as domain events to every linked Order's event stream — atomic, diff-filtered.
+- **Part 2b — order history timeline** (`GET /api/orders/<uuid>/history/`). Renders the order's full event stream as a readable UI timeline. Falls out of the event sourcing built for 2a.
 
-Create a Django admin superuser
+Detailed reasoning, tradeoffs, and architectural calls — including decisions I flipped mid-build and a projection bug I hit live — are in [`DECISIONS.md`](./DECISIONS.md). Worth reading in parallel with the code; it's the "why."
 
-    docker compose exec backend python manage.py migrate
-    docker compose exec backend python manage.py createsuperuser
+## Running it
 
-Browser hits Vite at http://localhost:5173. Vite proxies /api/* to http://backend:8000 (Docker internal network).
+Prerequisites: Docker + Docker Compose. Anthropic API key in a `.env` at the repo root:
 
-Django admin: http://localhost:8000/admin. User/password is asked at the `createsuperuser` command.
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Then:
+
+```bash
+docker compose up --build
+```
+
+This brings up backend (Django/DRF on :8000), frontend (Vite on :5173), Postgres, Redis, and a Celery worker.
+
+- App: <http://localhost:5173/>
+- Browsable API: <http://localhost:8000/api/>
+- Django admin: <http://localhost:8000/admin/> — create a superuser first:
+
+```bash
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py createsuperuser
+```
+
+## Architecture highlights (where to look first)
+
+- **All LLM calls live in [`apps/backend/quotes/llm.py`](./apps/backend/quotes/llm.py)** — three functions, one per flow (extract / patch / recommend), same forced-tool-use pattern across all three. Single, swappable provider boundary.
+- **Quotes are a plain Django model. Orders are event-sourced** ([`apps/backend/orders/domain/`](./apps/backend/orders/domain/), [`apps/backend/orders/service_layer/`](./apps/backend/orders/service_layer/)). The event-sourcing call pays off in Parts 2a and 2b — propagation is "append one event per order," and the history timeline is literally a read of the stream.
+- **Defense-in-depth against LLM output** is layered: API-enforced schema (tool-use) → view-level whitelist → aggregate-level diff filter. See `EDITABLE_QUOTE_FIELDS` in [`apps/backend/quotes/views.py`](./apps/backend/quotes/views.py) and `_QUOTE_PROPAGATED_FIELDS` in [`apps/backend/orders/domain/model.py`](./apps/backend/orders/domain/model.py).
+- **Read models are rebuildable.** Fine-grained projections in [`apps/backend/orders/projections/updaters.py`](./apps/backend/orders/projections/updaters.py), driven from the UoW after events commit. I hit a projection bug mid-build and fixed it by replaying missed events — documented in DECISIONS.md as an accidental demo of CQRS's strength.
+
+---
 
 ## Exercise
+
+(Original assignment brief, unchanged below.)
 
 You're provided a working application with basic functionality about quotes and orders. There are two exercises. Requirements are intentionally vague. It's up to you, within the provided definitions, make any decision that enables you moving forward. Cavela team can give you support if needed, but you're encouraged to take and document decisions so you can move on quickly.
 
