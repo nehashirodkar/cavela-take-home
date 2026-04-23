@@ -158,7 +158,29 @@ Also leaving the open question from the original plan: **do we propagate to orde
 ---
 
 ## Part 2b — order history timeline
-_TBD — should mostly fall out of the event sourcing already in place. Read `StoredEvent` rows for the aggregate by `aggregate_id`, sorted by `sequence`, serialize with `event_type + occurred_at + event_data`._
+
+Basically free, because of the decisions made in Part 2a.
+
+### Endpoint
+`GET /api/orders/<uuid>/history/`. Queries `StoredEvent` by `aggregate__aggregate_id`, ordered by `sequence`. Returns a list of `{sequence, event_type, occurred_at, description, payload}` entries. 404 if the aggregate has zero events.
+
+The serializer re-shapes each event for UI rendering rather than passing raw `event_data` through:
+- **`sequence` instead of the StoredEvent PK** — the PK leaks the DB's global write order across all aggregates; sequence is the meaningful "Nth event on this order" number.
+- **Human-readable `description`** via a type → label map, with fallback to the event class name so new event types don't break the endpoint.
+- **`payload` shaped per event type** — OrderCreated shows birth commercial terms, OrderUpdatedFromQuote shows just the changes dict. Different shapes for different events IS the idiomatic event-sourcing approach; the frontend branches on `event_type` to render.
+
+### Frontend
+Added a "History" section below the existing detail table on `OrderDetail.jsx`. Each event is an `<li>` with a colored left-border accent (timeline visual cue without pulling in an icon library), the description in bold, seq + timestamp in dim text, and the payload rendered per type (creation summary line, or key → value diff for updates).
+
+Used an independent `useEffect` for the history fetch so a history failure doesn't block the detail view from rendering, and vice versa.
+
+### What I didn't build
+- **No clickable order IDs on the home page list.** You navigate by URL directly for now. Trivial to add as a `<Link>`, but it's outside the assignment's core ask.
+- **No pagination.** Orders will accumulate events over their lifetime, but realistically "dozens" — not a scaling concern for this use case. Easy to add `?limit=N&offset=M` to the view if needed.
+- **No event filtering/search.** Same reasoning — if the stream gets long enough to matter, add it.
+
+### What this validates
+The whole point of event sourcing on the order side was the audit trail. This endpoint is the user-facing version of it. Every propagation from Part 2a's quote edits is visible here, with seq numbers proving ordering and timestamps proving when. Someone could walk a supplier through an order's full lifecycle from this one page.
 
 ---
 
