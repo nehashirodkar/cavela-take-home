@@ -7,7 +7,8 @@ from orders.domain.commands import CreateOrderFromQuoteCommand
 from orders.service_layer import messagebus
 from orders.service_layer.unit_of_work import DjangoOrderUnitOfWork
 from orders.projections.models import OrderReadModel
-from orders.entrypoints.serializers import OrderReadModelSerializer
+from orders.adapters.orm import StoredEvent
+from orders.entrypoints.serializers import OrderReadModelSerializer, StoredEventSerializer
 
 
 class OrderDetailView(APIView):
@@ -44,3 +45,24 @@ class OrderListCreateView(APIView):
         )
         order_id = messagebus.handle(cmd, DjangoOrderUnitOfWork())
         return Response({"order_id": order_id}, status=status.HTTP_201_CREATED)
+    
+class OrderHistoryView(APIView):
+    """
+    GET /api/orders/<uuid>/history/ — full event stream for one order.
+
+    Returns the list of StoredEvents for the aggregate, ordered by
+    sequence (oldest first). 404 if no aggregate exists for that UUID.
+    """
+
+    def get(self, request, pk):
+        events = StoredEvent.objects.filter(
+            aggregate__aggregate_id=pk
+        ).order_by("sequence")
+
+        if not events.exists():
+            return Response(
+                {"error": "Order not found or has no events."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(StoredEventSerializer(events, many=True).data)    
