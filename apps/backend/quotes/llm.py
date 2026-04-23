@@ -133,3 +133,88 @@ def extract_quote_patch(current: dict, edit_text: str) -> dict:
             return block.input
 
     raise ExtractionError("Claude did not return an apply_quote_edit tool call.")
+
+
+
+
+# ----------------------------------------------------------------------------
+# Recommendation flow (Part 1b): given a free-text sourcing brief + the
+# catalog of quotes, return the top 3 picks with a one-sentence reason each.
+# LLM handles semantic match + ranking; the view does the numeric math
+# (landed cost, MOQ, etc.) AFTER the picks come back.
+# ----------------------------------------------------------------------------
+
+RECOMMEND_TOOL = {
+    "name": "recommend_quotes",
+    "description": (
+        "Recommend up to 3 quotes from the catalog that best match the user's "
+        "sourcing brief. Rank them best-first. Return an empty list if nothing "
+        "in the catalog is a plausible fit — do not force picks."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "recommendations": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "quote_id": {
+                            "type": "integer",
+                            "description": "The `id` field from the catalog entry being recommended.",
+                        },
+                        "reason": {
+                            "type": "string",
+                            "description": "One sentence — concrete, tied to the brief's actual requirements.",
+                        },
+                    },
+                    "required": ["quote_id", "reason"],
+                },
+            }
+        },
+        "required": ["recommendations"],
+    },
+}
+
+RECOMMEND_SYSTEM_PROMPT = (
+    "You are a sourcing analyst. Given a user's free-text sourcing brief and a catalog "
+    "of supplier quotes, pick up to 3 quotes that best match the brief. Consider: "
+    "product/category match, price vs. the brief's budget signals, MOQ feasibility "
+    "against any quantity the user mentioned, and lead time against any timeline. "
+    "Rank best-first. If nothing in the catalog plausibly matches the brief, return "
+    "an empty list — do not force picks. Keep each reason to ONE concrete sentence "
+    "that references the brief, not generic marketing language."
+)
+
+
+def recommend_quotes(brief: str, catalog: list[dict]) -> list[dict]:
+    """
+    Returns a list of {quote_id, reason} dicts — up to 3, ranked best-first.
+    May return an empty list if Claude decides nothing fits.
+
+    `catalog` is a list of compact quote summaries the caller builds from the
+    Quote table — typically {id, supplier_name, product_name, unit_cost,
+    shipping_cost, minimum_order_quantity, production_time}.
+    """
+    user_message = (
+        f"User brief:\n{brief}\n\n"
+        f"Catalog ({len(catalog)} quotes):\n"
+        f"{json.dumps(catalog, default=str, indent=2)}"
+    )
+
+    client = Anthropic()
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=1024,
+        system=RECOMMEND_SYSTEM_PROMPT,
+        tools=[RECOMMEND_TOOL],
+        tool_choice={"type": "tool", "name": "recommend_quotes"},
+        messages=[{"role": "user", "content": user_message}],
+    )
+
+    for block in response.content:
+        if block.type == "tool_use" and block.name == "recommend_quotes":
+            return block.input.get("recommendations", [])
+
+    raise ExtractionError("Claude did not return a recommend_quotes tool call.")    
