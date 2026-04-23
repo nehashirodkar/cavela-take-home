@@ -244,7 +244,7 @@ The whole point of event sourcing on the order side was the audit trail. This en
 ## Things I cut for scope
 
 - **PDF ingestion bonus** — skipped. Text-only is enough to demonstrate the pattern; PDF extraction is a separate problem domain and would eat a full session.
-- **Heavy test coverage** — writing tests only around the Part 2a propagation logic (where regressions are most expensive, and where the architecture is most interesting). Other parts verified by hand via the API and admin.
+- **Heavy test coverage** — 4 focused tests in `apps/backend/orders/tests.py` covering the pieces most likely to silently break: Part 2a propagation (fan-out to every linked order, read model + event log in sync, unrelated orders untouched), the aggregate's no-op diff filter, and the Part 2b history endpoint (shape + 404). Tests dispatch domain events straight onto the message bus — no HTTP, no LLM mocks. The LLM boundary is a single file (`quotes/llm.py`) and adding stubs would mostly test the stubs. The NL extract/patch/recommend flows were verified by hand via the API and admin.
 - **Frontend polish** — intentional. Functional-only.
 - **Confidence scores / validation on Claude's output** — the tool-use schema handles types. I rely on `status=draft` + user review as the "validation" step instead of adding confidence thresholds. Worth revisiting in a real production rollout.
 
